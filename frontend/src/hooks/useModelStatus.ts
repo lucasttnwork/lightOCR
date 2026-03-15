@@ -1,0 +1,73 @@
+import { useState, useEffect, useCallback, useRef } from "react";
+import type { ModelStatus, DownloadProgress } from "../types";
+import { fetchModelStatus, startModelDownload } from "../api/client";
+import { useWebSocket } from "../api/websocket";
+
+export function useModelStatus() {
+  const [status, setStatus] = useState<ModelStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadProgress, setDownloadProgress] =
+    useState<DownloadProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval>>(undefined);
+
+  const isReady =
+    status?.model_ready && status?.mmproj_ready && status?.binary_ready;
+
+  const poll = useCallback(async () => {
+    try {
+      const s = await fetchModelStatus();
+      setStatus(s);
+      setError(null);
+      if (s.model_ready && s.mmproj_ready && s.binary_ready) {
+        setDownloading(false);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to fetch model status");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    poll();
+    intervalRef.current = setInterval(poll, 3000);
+    return () => clearInterval(intervalRef.current);
+  }, [poll]);
+
+  useWebSocket<DownloadProgress>(
+    downloading ? "/ws/models/download" : null,
+    (data) => {
+      if (data.phase === "keepalive") return;
+      setDownloadProgress(data);
+      if (data.phase === "completed" || data.phase === "error") {
+        poll();
+      }
+    },
+  );
+
+  const startDownload = useCallback(async () => {
+    try {
+      setDownloading(true);
+      setError(null);
+      await startModelDownload();
+    } catch (e) {
+      setDownloading(false);
+      setError(
+        e instanceof Error ? e.message : "Failed to start model download",
+      );
+    }
+  }, []);
+
+  return {
+    status,
+    loading,
+    isReady,
+    downloading,
+    downloadProgress,
+    error,
+    startDownload,
+    refresh: poll,
+  };
+}

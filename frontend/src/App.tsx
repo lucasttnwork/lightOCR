@@ -1,0 +1,138 @@
+import { useState, useCallback, useEffect } from "react";
+import type { AppState } from "./types";
+import { useModelStatus } from "./hooks/useModelStatus";
+import { useOcrJob } from "./hooks/useOcrJob";
+import Layout from "./components/Layout";
+import ModelSetup from "./components/ModelSetup";
+import FileDropZone from "./components/FileDropZone";
+import ProcessingView from "./components/ProcessingView";
+import MarkdownPreview from "./components/MarkdownPreview";
+import OutputActions from "./components/OutputActions";
+import SettingsPanel from "./components/SettingsPanel";
+
+export default function App() {
+  const [appState, setAppState] = useState<AppState>("setup");
+  const [dpi, setDpi] = useState(200);
+  const [forceCpu, setForceCpu] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+
+  const model = useModelStatus();
+  const ocr = useOcrJob();
+
+  // Transition to upload once models are ready
+  useEffect(() => {
+    if (model.isReady && appState === "setup") {
+      setAppState("upload");
+    }
+  }, [model.isReady, appState]);
+
+  // Transition to result when job completes
+  useEffect(() => {
+    if (ocr.job?.status === "completed" && appState === "processing") {
+      setAppState("result");
+    }
+  }, [ocr.job?.status, appState]);
+
+  const handleFile = useCallback(
+    (file: File) => {
+      setAppState("processing");
+      ocr.upload(file, dpi, forceCpu);
+    },
+    [ocr, dpi, forceCpu],
+  );
+
+  const handleProcessAnother = useCallback(() => {
+    ocr.reset();
+    setAppState("upload");
+  }, [ocr]);
+
+  return (
+    <Layout>
+      {/* Settings toggle — visible in upload state */}
+      {appState === "upload" && (
+        <div className="mb-4 flex justify-end">
+          <button
+            onClick={() => setShowSettings(!showSettings)}
+            className="cursor-pointer text-xs text-[#a3a3a3] transition-colors hover:text-[#fafafa]"
+          >
+            {showSettings ? "Hide Settings" : "Settings"}
+          </button>
+        </div>
+      )}
+
+      {appState === "upload" && showSettings && (
+        <div className="mx-auto mb-6 max-w-lg">
+          <SettingsPanel
+            dpi={dpi}
+            forceCpu={forceCpu}
+            onDpiChange={setDpi}
+            onForceCpuChange={setForceCpu}
+          />
+        </div>
+      )}
+
+      {/* State machine views */}
+      {appState === "setup" && (
+        <ModelSetup
+          status={model.status}
+          loading={model.loading}
+          downloading={model.downloading}
+          downloadProgress={model.downloadProgress}
+          error={model.error}
+          onStartDownload={model.startDownload}
+        />
+      )}
+
+      {appState === "upload" && (
+        <FileDropZone onFile={handleFile} uploading={ocr.uploading} />
+      )}
+
+      {appState === "processing" && ocr.job && (
+        <ProcessingView job={ocr.job} progress={ocr.progress} />
+      )}
+
+      {appState === "processing" && !ocr.job && !ocr.error && (
+        <div className="flex flex-col items-center gap-4 py-20">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#262626] border-t-blue-500" />
+          <p className="text-sm text-[#a3a3a3]">Preparing...</p>
+        </div>
+      )}
+
+      {appState === "result" && ocr.job && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-semibold text-[#fafafa]">Result</h2>
+              <p className="text-sm text-[#a3a3a3]">
+                {ocr.job.filename} — {ocr.job.pages} page
+                {ocr.job.pages !== 1 ? "s" : ""}
+              </p>
+            </div>
+            <OutputActions
+              jobId={ocr.job.id}
+              markdown={ocr.job.markdown ?? ""}
+              filename={ocr.job.filename}
+              onProcessAnother={handleProcessAnother}
+            />
+          </div>
+          <MarkdownPreview markdown={ocr.job.markdown ?? ""} />
+        </div>
+      )}
+
+      {/* Error display */}
+      {ocr.error && appState === "processing" && (
+        <div className="mx-auto max-w-lg py-8">
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4">
+            <p className="mb-3 text-sm text-red-400">{ocr.error}</p>
+            <button
+              onClick={handleProcessAnother}
+              className="cursor-pointer text-sm text-blue-400 transition-colors hover:text-blue-300"
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+    </Layout>
+  );
+}

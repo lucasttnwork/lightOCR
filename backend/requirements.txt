@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+pymupdf
+Pillow
+pillow-heif
+huggingface-hub
+python-multipart
+websockets
+httpx
