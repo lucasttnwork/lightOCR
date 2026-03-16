@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { ModelStatus, DownloadProgress } from "../types";
-import { fetchModelStatus, startModelDownload, downloadModel } from "../api/client";
-import { useWebSocket } from "../api/websocket";
+import { fetchModelStatus, downloadModel } from "../api/client";
+import { useTauriEvent } from "../api/websocket";
 
 export function useModelStatus() {
   const [status, setStatus] = useState<ModelStatus | null>(null);
@@ -37,8 +37,8 @@ export function useModelStatus() {
     return () => clearInterval(intervalRef.current);
   }, [poll]);
 
-  useWebSocket<DownloadProgress>(
-    downloading ? "/ws/models/download" : null,
+  useTauriEvent<DownloadProgress>(
+    downloading ? "download-progress" : null,
     (data) => {
       if (data.phase === "keepalive" || data.phase === "idle") return;
       setDownloadProgress(data);
@@ -62,14 +62,17 @@ export function useModelStatus() {
     try {
       setDownloading(true);
       setError(null);
-      await startModelDownload();
+      const activeId = status?.active_model_id;
+      if (activeId) {
+        await downloadModel(activeId);
+      }
     } catch (e) {
       setDownloading(false);
       setError(
         e instanceof Error ? e.message : "Falha ao iniciar download dos modelos",
       );
     }
-  }, []);
+  }, [status?.active_model_id]);
 
   const downloadSpecificModel = useCallback(async (modelId: string) => {
     try {

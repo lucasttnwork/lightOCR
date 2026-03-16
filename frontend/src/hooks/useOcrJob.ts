@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from "react";
 import type { OcrJob, OcrProgress, JobMetadata } from "../types";
-import { uploadFile, fetchJob } from "../api/client";
-import { useWebSocket } from "../api/websocket";
+import { startOcr, fetchJob } from "../api/client";
+import { useTauriEvent } from "../api/websocket";
 
 export function useOcrJob() {
   const [job, setJob] = useState<OcrJob | null>(null);
@@ -14,9 +14,9 @@ export function useOcrJob() {
   const [currentPageText, setCurrentPageText] = useState<string>("");
   const streamTextRef = useRef<string>("");
 
-  const { close: closeWs } = useWebSocket<OcrProgress>(
+  const { close: closeEvent } = useTauriEvent<OcrProgress>(
     jobId && job?.status !== "completed" && job?.status !== "failed"
-      ? `/ws/ocr/${jobId}`
+      ? "ocr-progress"
       : null,
     (data) => {
       if (data.phase === "keepalive") return;
@@ -73,7 +73,7 @@ export function useOcrJob() {
   }, []);
 
   const upload = useCallback(
-    async (file: File, dpi?: number, forceCpu?: boolean) => {
+    async (filePath: string, dpi?: number, forceCpu?: boolean) => {
       try {
         setUploading(true);
         setError(null);
@@ -84,11 +84,11 @@ export function useOcrJob() {
         setCurrentPageText("");
         streamTextRef.current = "";
 
-        const jobResponse = await uploadFile(file, dpi, forceCpu);
+        const jobResponse = await startOcr(filePath, dpi, forceCpu);
         setJobId(jobResponse.id);
         setJob(jobResponse);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Upload falhou");
+        setError(e instanceof Error ? e.message : "Falha ao iniciar OCR");
       } finally {
         setUploading(false);
       }
@@ -97,7 +97,7 @@ export function useOcrJob() {
   );
 
   const reset = useCallback(() => {
-    closeWs();
+    closeEvent();
     setJob(null);
     setJobId(null);
     setProgress(null);
@@ -107,7 +107,7 @@ export function useOcrJob() {
     setStreamText("");
     setCurrentPageText("");
     streamTextRef.current = "";
-  }, [closeWs]);
+  }, [closeEvent]);
 
   return {
     job,

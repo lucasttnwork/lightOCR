@@ -1,97 +1,58 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 
-const ACCEPTED_TYPES = [
-  ".pdf",
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".tiff",
-  ".tif",
-  ".bmp",
-  ".webp",
-  ".heic",
-  ".heif",
-];
-
-const ACCEPTED_MIME = [
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "image/tiff",
-  "image/bmp",
-  "image/webp",
-  "image/heic",
-  "image/heif",
+const ACCEPTED_EXTENSIONS = [
+  "pdf", "png", "jpg", "jpeg", "tiff", "tif", "bmp", "webp", "heic", "heif",
 ];
 
 interface FileDropZoneProps {
-  onFile: (file: File) => void;
+  onFile: (filePath: string) => void;
   uploading: boolean;
 }
 
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+function getExtension(path: string): string {
+  return path.split(".").pop()?.toLowerCase() ?? "";
 }
 
-function isValidFile(file: File): boolean {
-  const ext = "." + file.name.split(".").pop()?.toLowerCase();
-  return ACCEPTED_TYPES.includes(ext) || ACCEPTED_MIME.includes(file.type);
+function getFilename(path: string): string {
+  return path.split(/[/\\]/).pop() ?? path;
 }
 
 export default function FileDropZone({ onFile, uploading }: FileDropZoneProps) {
-  const [dragOver, setDragOver] = useState(false);
-  const [selected, setSelected] = useState<File | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = useCallback(
-    (file: File) => {
+  const handleFilePath = useCallback(
+    (filePath: string) => {
       setValidationError(null);
-      if (!isValidFile(file)) {
+      const ext = getExtension(filePath);
+      if (!ACCEPTED_EXTENSIONS.includes(ext)) {
         setValidationError(
-          `Tipo de arquivo não suportado. Aceitos: ${ACCEPTED_TYPES.join(", ")}`,
+          `Tipo de arquivo nao suportado. Aceitos: ${ACCEPTED_EXTENSIONS.map((e) => `.${e}`).join(", ")}`,
         );
         return;
       }
-      setSelected(file);
-      onFile(file);
+      setSelected(filePath);
+      onFile(filePath);
     },
     [onFile],
   );
 
-  const handleDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      setDragOver(false);
-      const file = e.dataTransfer.files[0];
-      if (file) handleFile(file);
-    },
-    [handleFile],
-  );
-
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(true);
-  }, []);
-
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-  }, []);
-
-  const handleClick = useCallback(() => {
-    inputRef.current?.click();
-  }, []);
-
-  const handleInputChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (file) handleFile(file);
-    },
-    [handleFile],
-  );
+  const handleClick = useCallback(async () => {
+    if (uploading) return;
+    const result = await open({
+      multiple: false,
+      filters: [
+        {
+          name: "Documentos",
+          extensions: ACCEPTED_EXTENSIONS,
+        },
+      ],
+    });
+    if (result) {
+      handleFilePath(result);
+    }
+  }, [uploading, handleFilePath]);
 
   return (
     <div className="mx-auto max-w-lg py-16">
@@ -99,33 +60,18 @@ export default function FileDropZone({ onFile, uploading }: FileDropZoneProps) {
         Processar Documento
       </h2>
       <p className="mb-8 text-center text-sm text-[#a3a3a3]">
-        Arraste e solte um arquivo ou clique para selecionar. Suporta PDF, PNG,
-        JPEG, TIFF, BMP, WebP, HEIC.
+        Clique para selecionar um arquivo. Suporta PDF, PNG, JPEG, TIFF, BMP,
+        WebP, HEIC.
       </p>
 
       <div
-        onDrop={handleDrop}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
         onClick={handleClick}
-        className={`cursor-pointer rounded-lg border-2 border-dashed p-12 text-center transition-colors ${
-          dragOver
-            ? "border-blue-500 bg-blue-500/5"
-            : "border-[#262626] bg-[#171717] hover:border-[#404040]"
-        } ${uploading ? "pointer-events-none opacity-50" : ""}`}
+        className={`cursor-pointer rounded-lg border-2 border-dashed p-12 text-center transition-colors border-[#262626] bg-[#171717] hover:border-[#404040] ${uploading ? "pointer-events-none opacity-50" : ""}`}
       >
-        <input
-          ref={inputRef}
-          type="file"
-          accept={ACCEPTED_TYPES.join(",")}
-          onChange={handleInputChange}
-          className="hidden"
-        />
-
         {uploading ? (
           <div className="flex flex-col items-center gap-3">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#262626] border-t-blue-500" />
-            <p className="text-sm text-[#a3a3a3]">Enviando...</p>
+            <p className="text-sm text-[#a3a3a3]">Processando...</p>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3">
@@ -144,8 +90,8 @@ export default function FileDropZone({ onFile, uploading }: FileDropZoneProps) {
             </svg>
             <p className="text-sm text-[#a3a3a3]">
               {selected
-                ? `${selected.name} (${formatFileSize(selected.size)})`
-                : "Arraste e solte aqui ou clique para selecionar"}
+                ? getFilename(selected)
+                : "Clique para selecionar arquivo"}
             </p>
           </div>
         )}

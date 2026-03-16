@@ -1,5 +1,7 @@
 import { useState, useCallback } from "react";
-import { downloadMarkdown, getDocxDownloadUrl } from "../api/client";
+import { save } from "@tauri-apps/plugin-dialog";
+import { writeTextFile, copyFile } from "@tauri-apps/plugin-fs";
+import { downloadMarkdown, downloadDocx } from "../api/client";
 
 interface OutputActionsProps {
   jobId: string;
@@ -20,43 +22,42 @@ export default function OutputActions({
   const handleDownloadMd = useCallback(async () => {
     try {
       const content = await downloadMarkdown(jobId);
-      const blob = new Blob([content], { type: "text/markdown" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename.replace(/\.[^.]+$/, ".md");
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const defaultName = filename.replace(/\.[^.]+$/, ".md");
+      const dest = await save({
+        defaultPath: defaultName,
+        filters: [{ name: "Markdown", extensions: ["md"] }],
+      });
+      if (dest) {
+        await writeTextFile(dest, content);
+      }
     } catch {
-      const blob = new Blob([markdown], { type: "text/markdown" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename.replace(/\.[^.]+$/, ".md");
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      // Fallback: save from in-memory markdown
+      const defaultName = filename.replace(/\.[^.]+$/, ".md");
+      const dest = await save({
+        defaultPath: defaultName,
+        filters: [{ name: "Markdown", extensions: ["md"] }],
+      });
+      if (dest) {
+        await writeTextFile(dest, markdown);
+      }
     }
   }, [jobId, markdown, filename]);
 
   const handleDownloadDocx = useCallback(async () => {
     try {
       setDocxLoading(true);
-      const url = getDocxDownloadUrl(jobId);
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("Falha ao gerar DOCX");
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = filename.replace(/\.[^.]+$/, ".docx");
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(blobUrl);
+      // invoke returns the path where the DOCX was saved
+      const docxPath = await downloadDocx(jobId);
+      if (docxPath) {
+        const defaultName = filename.replace(/\.[^.]+$/, ".docx");
+        const dest = await save({
+          defaultPath: defaultName,
+          filters: [{ name: "Word", extensions: ["docx"] }],
+        });
+        if (dest) {
+          await copyFile(docxPath, dest);
+        }
+      }
     } catch (e) {
       console.error("DOCX download failed:", e);
     } finally {

@@ -1,84 +1,60 @@
+import { invoke } from "@tauri-apps/api/core";
 import type { HealthStatus, ModelStatus, ModelCatalog, OcrJob } from "../types";
 
-const BASE = "/api";
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, init);
-  if (!res.ok) {
-    const text = await res.text().catch(() => "Erro desconhecido");
-    throw new Error(`${res.status}: ${text}`);
-  }
-  return res.json();
-}
-
 export function fetchHealth(): Promise<HealthStatus> {
-  return request("/health");
+  return invoke("get_health");
 }
 
 export function fetchModelStatus(): Promise<ModelStatus> {
-  return request("/models/status");
+  return invoke("get_model_status");
 }
 
 export function fetchModelCatalog(): Promise<ModelCatalog> {
-  return request("/models/catalog");
-}
-
-export function startModelDownload(): Promise<{ status: string }> {
-  return request("/models/download", { method: "POST" });
+  return invoke("get_model_catalog");
 }
 
 export function selectModel(
   modelId: string,
 ): Promise<{ status: string; model_id: string }> {
-  return request("/models/select", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model_id: modelId }),
-  });
+  return invoke("select_model", { modelId });
 }
 
 export function downloadModel(
   modelId: string,
 ): Promise<{ status: string; model_id: string }> {
-  return request(`/models/download/${modelId}`, { method: "POST" });
+  return invoke("download_model", { modelId });
 }
 
 export function deleteModel(
   modelId: string,
 ): Promise<{ status: string; model_id: string }> {
-  return request(`/models/${modelId}`, { method: "DELETE" });
+  return invoke("delete_model", { modelId });
 }
 
-export async function uploadFile(
-  file: File,
+export function startOcr(
+  filePath: string,
   dpi?: number,
   forceCpu?: boolean,
 ): Promise<OcrJob> {
-  const form = new FormData();
-  form.append("file", file);
-  if (dpi) form.append("dpi", String(dpi));
-  if (forceCpu) form.append("force_cpu", "true");
-  return request("/ocr", { method: "POST", body: form });
+  return invoke("start_ocr", {
+    filePath,
+    dpi: dpi ?? 200,
+    forceCpu: forceCpu ?? false,
+  });
 }
 
 export function fetchJob(jobId: string): Promise<OcrJob> {
-  return request(`/ocr/${jobId}`);
+  return invoke("get_ocr_status", { jobId });
 }
 
-export async function downloadMarkdown(jobId: string): Promise<string> {
-  const res = await fetch(`${BASE}/ocr/${jobId}/download`);
-  if (!res.ok) throw new Error("Download falhou");
-  return res.text();
+export function downloadMarkdown(jobId: string): Promise<string> {
+  return invoke("download_markdown", { jobId });
 }
 
-export function getPreviewUrl(jobId: string): string {
-  return `${BASE}/ocr/${jobId}/preview`;
+export function downloadDocx(jobId: string): Promise<string> {
+  return invoke("download_docx", { jobId });
 }
 
-export function getDocxDownloadUrl(jobId: string): string {
-  return `${BASE}/ocr/${jobId}/download/docx`;
-}
-
-export function shutdownServer(): Promise<{ status: string }> {
-  return request("/shutdown", { method: "POST" });
+export function getPreviewPath(jobId: string): Promise<string> {
+  return invoke("get_preview_path", { jobId });
 }

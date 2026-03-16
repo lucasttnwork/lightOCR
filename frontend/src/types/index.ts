@@ -1,6 +1,6 @@
 export interface OcrJob {
   id: string;
-  status: "pending" | "converting" | "processing" | "completed" | "failed";
+  status: "pending" | "processing" | "completed" | "failed";
   filename: string;
   pages: number;
   current_page: number;

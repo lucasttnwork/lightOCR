@@ -34,9 +34,9 @@ export default function App() {
   }, [ocr.job?.status, appState]);
 
   const handleFile = useCallback(
-    (file: File) => {
+    (filePath: string) => {
       setAppState("processing");
-      ocr.upload(file, dpi, forceCpu);
+      ocr.upload(filePath, dpi, forceCpu);
     },
     [ocr, dpi, forceCpu],
   );
