@@ -6,9 +6,11 @@ interface ModelSetupProps {
   status: ModelStatus | null;
   loading: boolean;
   downloading: boolean;
+  downloadingModelId: string | null;
   downloadProgress: DownloadProgress | null;
   error: string | null;
   onStartDownload: () => void;
+  onDownloadModel: (modelId: string) => void;
   onModelsReady: () => void;
 }
 
@@ -42,9 +44,11 @@ export default function ModelSetup({
   status,
   loading,
   downloading,
+  downloadingModelId,
   downloadProgress,
   error,
   onStartDownload,
+  onDownloadModel,
   onModelsReady,
 }: ModelSetupProps) {
   const [showSelector, setShowSelector] = useState(false);
@@ -162,7 +166,12 @@ export default function ModelSetup({
       {/* Model catalog selector */}
       {showSelector && (
         <div className="mt-6 rounded-lg border border-[#262626] bg-[#171717] p-6">
-          <ModelSelector onModelReady={onModelsReady} />
+          <ModelSelector
+            downloading={downloading}
+            downloadingModelId={downloadingModelId}
+            onDownloadModel={onDownloadModel}
+            onModelReady={onModelsReady}
+          />
         </div>
       )}
     </div>

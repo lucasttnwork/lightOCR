@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
-import type { ModelVariantInfo, ModelCatalog, DownloadProgress } from "../types";
-import { fetchModelCatalog, selectModel, downloadModel, deleteModel } from "../api/client";
-import { useWebSocket } from "../api/websocket";
+import type { ModelVariantInfo, ModelCatalog } from "../types";
+import { fetchModelCatalog, selectModel, deleteModel } from "../api/client";
 
 interface ModelSelectorProps {
+  downloading: boolean;
+  downloadingModelId: string | null;
+  onDownloadModel: (modelId: string) => void;
   onModelReady: () => void;
 }
 
@@ -23,14 +25,16 @@ function quantBadgeColor(quant: string): string {
   return "bg-[#262626] text-[#a3a3a3] border-[#404040]";
 }
 
-export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
+export default function ModelSelector({
+  downloading,
+  downloadingModelId,
+  onDownloadModel,
+  onModelReady,
+}: ModelSelectorProps) {
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
-  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadCatalog = useCallback(async () => {
@@ -49,24 +53,12 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
     loadCatalog();
   }, [loadCatalog]);
 
-  useWebSocket<DownloadProgress>(
-    downloading ? "/ws/models/download" : null,
-    (data) => {
-      if (data.phase === "keepalive") return;
-      setDownloadProgress(data);
-      if (data.phase === "completed") {
-        setDownloading(false);
-        setDownloadingModelId(null);
-        setDownloadProgress(null);
-        loadCatalog();
-      }
-      if (data.phase === "error") {
-        setDownloading(false);
-        setDownloadingModelId(null);
-        setError(`Erro no download: ${data.filename}`);
-      }
-    },
-  );
+  // Reload catalog when download completes
+  useEffect(() => {
+    if (!downloading && downloadingModelId === null) {
+      loadCatalog();
+    }
+  }, [downloading, downloadingModelId, loadCatalog]);
 
   const handleToggle = (modelId: string) => {
     setExpanded(expanded === modelId ? null : modelId);
@@ -76,21 +68,15 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
     try {
       setError(null);
       setActionLoading(true);
-      setDownloadingModelId(model.id);
-
-      // First select it as active
+      // Select as active, then trigger download via parent
       await selectModel(model.id);
-
-      // Then trigger download
-      await downloadModel(model.id);
-      setDownloading(true);
+      onDownloadModel(model.id);
     } catch (e) {
-      setDownloadingModelId(null);
       setError(e instanceof Error ? e.message : "Falha ao iniciar download");
     } finally {
       setActionLoading(false);
     }
-  }, []);
+  }, [onDownloadModel]);
 
   const handleActivate = useCallback(async (model: ModelVariantInfo) => {
     try {
@@ -138,11 +124,6 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
     families.set(m.family, list);
   }
 
-  const dlPercent =
-    downloadProgress && downloadProgress.total > 0
-      ? Math.round((downloadProgress.downloaded / downloadProgress.total) * 100)
-      : 0;
-
   return (
     <div className="space-y-6">
       <div className="text-center">
@@ -160,29 +141,6 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
         </div>
       )}
 
-      {/* Download progress */}
-      {downloading && downloadProgress && downloadProgress.phase === "downloading" && (
-        <div className="rounded-lg border border-[#262626] bg-[#171717] p-4">
-          <div className="mb-2 flex items-center justify-between text-xs text-[#a3a3a3]">
-            <span className="flex items-center gap-2">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-blue-500" />
-              Baixando {downloadProgress.filename}...
-            </span>
-            <span>
-              {dlPercent}%
-              {downloadProgress.total > 0 &&
-                ` (${formatBytes(downloadProgress.downloaded)} / ${formatBytes(downloadProgress.total)})`}
-            </span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#262626]">
-            <div
-              className="h-full rounded-full bg-blue-500 transition-all duration-300"
-              style={{ width: `${Math.min(100, dlPercent)}%` }}
-            />
-          </div>
-        </div>
-      )}
-
       {Array.from(families.entries()).map(([family, models]) => (
         <div key={family} className="space-y-3">
           <h3 className="text-sm font-medium text-[#d4d4d4]">{family}</h3>
@@ -190,7 +148,7 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
             {models.map((m) => {
               const isActive = m.id === catalog.active_model_id;
               const isExpanded = expanded === m.id;
-              const isDownloading = downloadingModelId === m.id;
+              const isThisDownloading = downloadingModelId === m.id;
 
               return (
                 <div
@@ -203,17 +161,19 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
                         : "border-[#262626] bg-[#171717]"
                   }`}
                 >
-                  {/* Card header — clickable to expand */}
+                  {/* Card header */}
                   <button
                     onClick={() => handleToggle(m.id)}
                     disabled={downloading}
                     className={`flex w-full cursor-pointer items-center justify-between p-3 text-left transition-colors hover:bg-[#1f1f1f] ${
-                      downloading ? "opacity-60" : ""
+                      downloading && !isThisDownloading ? "opacity-60" : ""
                     }`}
                   >
                     <div className="flex items-center gap-3">
                       <div className="flex flex-col items-center gap-0.5">
-                        {m.downloaded ? (
+                        {isThisDownloading ? (
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-blue-500" />
+                        ) : m.downloaded ? (
                           <span className="h-2 w-2 rounded-full bg-green-500" />
                         ) : (
                           <span className="h-2 w-2 rounded-full bg-[#404040]" />
@@ -230,6 +190,11 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
                               ATIVO
                             </span>
                           )}
+                          {isThisDownloading && (
+                            <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
+                              BAIXANDO
+                            </span>
+                          )}
                         </div>
                         <p className="mt-0.5 text-xs text-[#737373]">{m.description}</p>
                       </div>
@@ -241,11 +206,10 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
                   </button>
 
                   {/* Expanded actions */}
-                  {isExpanded && (
+                  {isExpanded && !isThisDownloading && (
                     <div className="flex items-center gap-2 border-t border-[#262626] px-3 py-2.5">
                       {m.downloaded ? (
                         <>
-                          {/* Activate button — only if not already active */}
                           {!isActive && (
                             <button
                               onClick={() => handleActivate(m)}
@@ -260,7 +224,6 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
                               Modelo ativo
                             </span>
                           )}
-                          {/* Delete button */}
                           <button
                             onClick={() => handleDelete(m)}
                             disabled={actionLoading || isActive}
@@ -271,23 +234,13 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
                           </button>
                         </>
                       ) : (
-                        <>
-                          {/* Download button */}
-                          <button
-                            onClick={() => handleDownload(m)}
-                            disabled={actionLoading || downloading}
-                            className="flex cursor-pointer items-center gap-2 rounded bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-600 disabled:opacity-60"
-                          >
-                            {isDownloading ? (
-                              <>
-                                <span className="h-3 w-3 animate-spin rounded-full border border-white/30 border-t-white" />
-                                Baixando...
-                              </>
-                            ) : (
-                              <>Baixar ({formatBytes(m.size_bytes)})</>
-                            )}
-                          </button>
-                        </>
+                        <button
+                          onClick={() => handleDownload(m)}
+                          disabled={actionLoading || downloading}
+                          className="cursor-pointer rounded bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-600 disabled:opacity-60"
+                        >
+                          Baixar ({formatBytes(m.size_bytes)})
+                        </button>
                       )}
                     </div>
                   )}

@@ -111,10 +111,12 @@ async def download_model(model_id: str, background_tasks: BackgroundTasks) -> di
     if model_id not in MODEL_CATALOG_MAP:
         raise HTTPException(status_code=404, detail=f"Model {model_id} not found in catalog")
 
-    global _download_in_progress
+    global _download_in_progress, _download_events
     async with _download_lock:
         if _download_in_progress:
             raise HTTPException(status_code=409, detail="Download already in progress")
+        _download_in_progress = True
+        _download_events = asyncio.Queue()
 
     model = MODEL_CATALOG_MAP[model_id]
     background_tasks.add_task(_run_download_for_model, model)
@@ -162,8 +164,6 @@ async def _run_download_for_model(model) -> None:
     queue = _get_download_queue()
 
     try:
-        _download_in_progress = True
-
         def progress_cb(filename: str, downloaded: int, total: int) -> None:
             queue.put_nowait({
                 "filename": filename,
@@ -193,11 +193,13 @@ async def _run_download() -> None:
 @router.post("/download")
 async def trigger_download(background_tasks: BackgroundTasks) -> dict:
     """Trigger download of active model + binary. Returns immediately."""
-    global _download_in_progress
+    global _download_in_progress, _download_events
 
     async with _download_lock:
         if _download_in_progress:
             raise HTTPException(status_code=409, detail="Download already in progress")
+        _download_in_progress = True
+        _download_events = asyncio.Queue()
 
     background_tasks.add_task(_run_download)
     return {"status": "download_started"}

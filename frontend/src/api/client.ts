@@ -78,3 +78,7 @@ export function getPreviewUrl(jobId: string): string {
 export function getDocxDownloadUrl(jobId: string): string {
   return `${BASE}/ocr/${jobId}/download/docx`;
 }
+
+export function shutdownServer(): Promise<{ status: string }> {
+  return request("/shutdown", { method: "POST" });
+}

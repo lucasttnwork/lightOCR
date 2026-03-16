@@ -50,7 +50,13 @@ export default function App() {
     <Layout>
       {/* Settings toggle — visible in upload state */}
       {appState === "upload" && (
-        <div className="mb-4 flex justify-end">
+        <div className="mb-4 flex items-center justify-end gap-3">
+          {model.downloading && !showSettings && (
+            <span className="flex items-center gap-2 text-xs text-blue-400">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-blue-500" />
+              Baixando modelo...
+            </span>
+          )}
           <button
             onClick={() => setShowSettings(!showSettings)}
             className="cursor-pointer text-xs text-[#a3a3a3] transition-colors hover:text-[#fafafa]"
@@ -66,8 +72,12 @@ export default function App() {
             dpi={dpi}
             forceCpu={forceCpu}
             activeModelId={model.status?.active_model_id}
+            downloading={model.downloading}
+            downloadingModelId={model.downloadingModelId}
+            downloadProgress={model.downloadProgress}
             onDpiChange={setDpi}
             onForceCpuChange={setForceCpu}
+            onDownloadModel={model.downloadSpecificModel}
             onModelChanged={model.refresh}
           />
         </div>
@@ -79,9 +89,11 @@ export default function App() {
           status={model.status}
           loading={model.loading}
           downloading={model.downloading}
+          downloadingModelId={model.downloadingModelId}
           downloadProgress={model.downloadProgress}
           error={model.error}
           onStartDownload={model.startDownload}
+          onDownloadModel={model.downloadSpecificModel}
           onModelsReady={() => {
             model.refresh();
             setAppState("upload");
