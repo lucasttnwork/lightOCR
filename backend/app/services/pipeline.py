@@ -17,8 +17,8 @@ from PIL import Image
 from backend.app.config import (
     DEFAULT_DPI,
     GPU_BACKEND,
-    MODEL_FILENAME,
     THUMB_WIDTH,
+    get_model_filename,
 )
 from backend.app.services.converter import convert_to_images
 from backend.app.services.markdown_builder import (
@@ -174,7 +174,7 @@ async def process_file(
             await queue.put(OcrEvent(
                 phase=Phase.METADATA,
                 gpu_backend=GPU_BACKEND.value,
-                model=MODEL_FILENAME,
+                model=get_model_filename(),
                 dpi=dpi,
                 filename=file_path.name,
                 file_size=job.file_size,
@@ -268,6 +268,7 @@ async def process_file(
                 source_name=file_path.name,
                 page_count=job.pages,
                 sections=sections,
+                model=get_model_filename().replace(".gguf", ""),
             )
             job.markdown = md_content
 

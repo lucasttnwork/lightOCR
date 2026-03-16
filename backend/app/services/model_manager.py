@@ -2,6 +2,7 @@
 model_manager.py — Download GGUF models from Hugging Face Hub.
 
 Supports downloading any model variant from the catalog.
+Uses streaming HTTP requests for real-time progress reporting.
 """
 
 from pathlib import Path
@@ -15,6 +16,8 @@ from backend.app.config import (
     get_active_model,
 )
 
+CHUNK_SIZE = 8 * 1024 * 1024  # 8 MB chunks for progress granularity
+
 
 def _download_file(
     repo_id: str,
@@ -22,23 +25,41 @@ def _download_file(
     target_dir: Path,
     progress_callback: Callable[[str, int, int], None] | None = None,
 ) -> Path:
-    """Download a single file from HF Hub with progress tracking."""
-    from huggingface_hub import hf_hub_download
+    """Download a single file from HF Hub with streaming progress."""
+    from huggingface_hub import hf_hub_url, get_token
+    import requests
 
     target_dir.mkdir(parents=True, exist_ok=True)
+    dest = target_dir / filename
 
-    downloaded = hf_hub_download(
-        repo_id=repo_id,
-        filename=filename,
-        local_dir=str(target_dir),
-        local_dir_use_symlinks=False,
-    )
+    # Resolve the download URL via huggingface_hub
+    url = hf_hub_url(repo_id=repo_id, filename=filename)
+    headers: dict[str, str] = {}
+    token = get_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
 
-    if progress_callback:
-        size = Path(downloaded).stat().st_size
-        progress_callback(filename, size, size)
+    resp = requests.get(url, headers=headers, stream=True, timeout=30)
+    resp.raise_for_status()
 
-    return Path(downloaded)
+    total = int(resp.headers.get("content-length", 0))
+    downloaded = 0
+
+    # Write to a temp file first, then rename for atomicity
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    try:
+        with open(tmp, "wb") as f:
+            for chunk in resp.iter_content(chunk_size=CHUNK_SIZE):
+                f.write(chunk)
+                downloaded += len(chunk)
+                if progress_callback:
+                    progress_callback(filename, downloaded, total)
+        tmp.rename(dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+    return dest
 
 
 def download_model_variant(

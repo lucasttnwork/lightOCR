@@ -230,10 +230,15 @@ def set_active_model(model_id: str) -> ModelVariant:
     return MODEL_CATALOG_MAP[model_id]
 
 
-# Backwards-compatible accessors that use the active model
-MODEL_FILENAME = get_active_model().filename
-MMPROJ_FILENAME = get_active_model().mmproj_filename
-HF_REPO_ID = get_active_model().repo_id
+# Backwards-compatible accessors — use functions to avoid stale values
+def get_model_filename() -> str:
+    return get_active_model().filename
+
+def get_mmproj_filename() -> str:
+    return get_active_model().mmproj_filename
+
+def get_hf_repo_id() -> str:
+    return get_active_model().repo_id
 
 # ── Derived settings ─────────────────────────────────────────────────────────
 
