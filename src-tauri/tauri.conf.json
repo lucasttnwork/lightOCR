@@ -60,13 +60,5 @@
     "category": "Productivity",
     "copyright": "© 2025 LightOCR"
   },
-  "plugins": {
-    "dialog": {},
-    "fs": {
-      "scope": {
-        "allow": ["$APPDATA/**", "$HOME/lightocr/**", "$TEMP/**"],
-        "deny": []
-      }
-    }
-  }
+  "plugins": {}
 }

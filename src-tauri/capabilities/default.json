@@ -16,6 +16,12 @@
     "fs:allow-exists",
     "fs:allow-mkdir",
     "fs:scope-appdata-recursive",
-    "fs:scope-temp-recursive"
+    "fs:scope-temp-recursive",
+    {
+      "identifier": "fs:scope",
+      "allow": [
+        { "path": "$HOME/lightocr/**" }
+      ]
+    }
   ]
 }
