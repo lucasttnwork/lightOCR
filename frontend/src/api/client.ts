@@ -37,6 +37,18 @@ export function selectModel(
   });
 }
 
+export function downloadModel(
+  modelId: string,
+): Promise<{ status: string; model_id: string }> {
+  return request(`/models/download/${modelId}`, { method: "POST" });
+}
+
+export function deleteModel(
+  modelId: string,
+): Promise<{ status: string; model_id: string }> {
+  return request(`/models/${modelId}`, { method: "DELETE" });
+}
+
 export async function uploadFile(
   file: File,
   dpi?: number,

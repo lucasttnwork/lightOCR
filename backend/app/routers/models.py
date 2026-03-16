@@ -92,28 +92,68 @@ class SelectModelRequest(BaseModel):
 
 
 @router.post("/select")
-async def select_model(req: SelectModelRequest, background_tasks: BackgroundTasks) -> dict:
+async def select_model(req: SelectModelRequest) -> dict:
     """
-    Select a model variant. If the model is already downloaded, activates it
-    immediately. Otherwise, starts a background download and activates on completion.
+    Select a model variant as active. Does NOT trigger download.
+    Use POST /models/download/{model_id} to download.
     """
     if req.model_id not in MODEL_CATALOG_MAP:
         raise HTTPException(status_code=404, detail=f"Model {req.model_id} not found in catalog")
 
     model = set_active_model(req.model_id)
+    ready = models_ready(model)
+    return {"status": "ready" if ready else "not_downloaded", "model_id": model.id}
 
-    # Check if we need to download
-    if models_ready(model):
-        return {"status": "ready", "model_id": model.id}
 
-    # Need to download — start in background
+@router.post("/download/{model_id}")
+async def download_model(model_id: str, background_tasks: BackgroundTasks) -> dict:
+    """Download a specific model variant. Returns immediately."""
+    if model_id not in MODEL_CATALOG_MAP:
+        raise HTTPException(status_code=404, detail=f"Model {model_id} not found in catalog")
+
     global _download_in_progress
     async with _download_lock:
         if _download_in_progress:
-            return {"status": "download_in_progress", "model_id": model.id}
+            raise HTTPException(status_code=409, detail="Download already in progress")
 
+    model = MODEL_CATALOG_MAP[model_id]
     background_tasks.add_task(_run_download_for_model, model)
-    return {"status": "downloading", "model_id": model.id}
+    return {"status": "downloading", "model_id": model_id}
+
+
+@router.delete("/{model_id}")
+async def delete_model(model_id: str) -> dict:
+    """Delete downloaded model files for a specific variant."""
+    if model_id not in MODEL_CATALOG_MAP:
+        raise HTTPException(status_code=404, detail=f"Model {model_id} not found in catalog")
+
+    model = MODEL_CATALOG_MAP[model_id]
+    deleted_files: list[str] = []
+
+    # Delete from both DATA_MODELS and LEGACY_MODELS_DIR
+    from backend.app.config import LEGACY_MODELS_DIR
+
+    for directory in [DATA_MODELS, LEGACY_MODELS_DIR]:
+        model_path = directory / model.filename
+        if model_path.exists():
+            model_path.unlink()
+            deleted_files.append(str(model_path))
+
+        # Only delete mmproj if no other model in the same repo uses it
+        mmproj_path = directory / model.mmproj_filename
+        if mmproj_path.exists():
+            # Check if other downloaded models share this mmproj
+            other_uses = any(
+                m.id != model_id
+                and m.mmproj_filename == model.mmproj_filename
+                and (DATA_MODELS / m.filename).exists()
+                for m in MODEL_CATALOG
+            )
+            if not other_uses:
+                mmproj_path.unlink()
+                deleted_files.append(str(mmproj_path))
+
+    return {"status": "deleted", "model_id": model_id, "files": deleted_files}
 
 
 async def _run_download_for_model(model) -> None:

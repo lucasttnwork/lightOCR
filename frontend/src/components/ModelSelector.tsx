@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import type { ModelVariantInfo, ModelCatalog, DownloadProgress } from "../types";
-import { fetchModelCatalog, selectModel } from "../api/client";
+import { fetchModelCatalog, selectModel, downloadModel, deleteModel } from "../api/client";
 import { useWebSocket } from "../api/websocket";
 
 interface ModelSelectorProps {
@@ -26,8 +26,10 @@ function quantBadgeColor(quant: string): string {
 export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selecting, setSelecting] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,37 +56,68 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
       setDownloadProgress(data);
       if (data.phase === "completed") {
         setDownloading(false);
-        setSelecting(null);
+        setDownloadingModelId(null);
         setDownloadProgress(null);
         loadCatalog();
-        onModelReady();
       }
       if (data.phase === "error") {
         setDownloading(false);
-        setSelecting(null);
+        setDownloadingModelId(null);
         setError(`Erro no download: ${data.filename}`);
       }
     },
   );
 
-  const handleSelect = useCallback(async (model: ModelVariantInfo) => {
+  const handleToggle = (modelId: string) => {
+    setExpanded(expanded === modelId ? null : modelId);
+  };
+
+  const handleDownload = useCallback(async (model: ModelVariantInfo) => {
     try {
       setError(null);
-      setSelecting(model.id);
-      const result = await selectModel(model.id);
+      setActionLoading(true);
+      setDownloadingModelId(model.id);
 
-      if (result.status === "ready") {
-        await loadCatalog();
-        onModelReady();
-        setSelecting(null);
-      } else if (result.status === "downloading" || result.status === "download_in_progress") {
-        setDownloading(true);
-      }
+      // First select it as active
+      await selectModel(model.id);
+
+      // Then trigger download
+      await downloadModel(model.id);
+      setDownloading(true);
     } catch (e) {
-      setSelecting(null);
-      setError(e instanceof Error ? e.message : "Falha ao selecionar modelo");
+      setDownloadingModelId(null);
+      setError(e instanceof Error ? e.message : "Falha ao iniciar download");
+    } finally {
+      setActionLoading(false);
+    }
+  }, []);
+
+  const handleActivate = useCallback(async (model: ModelVariantInfo) => {
+    try {
+      setError(null);
+      setActionLoading(true);
+      await selectModel(model.id);
+      await loadCatalog();
+      onModelReady();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao ativar modelo");
+    } finally {
+      setActionLoading(false);
     }
   }, [loadCatalog, onModelReady]);
+
+  const handleDelete = useCallback(async (model: ModelVariantInfo) => {
+    try {
+      setError(null);
+      setActionLoading(true);
+      await deleteModel(model.id);
+      await loadCatalog();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao excluir modelo");
+    } finally {
+      setActionLoading(false);
+    }
+  }, [loadCatalog]);
 
   if (loading) {
     return (
@@ -117,7 +150,7 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
           Selecionar Modelo
         </h2>
         <p className="text-xs text-[#a3a3a3]">
-          Escolha um modelo e quantização. Modelos não baixados serão baixados automaticamente.
+          Escolha um modelo e quantização. Clique para ver as opções.
         </p>
       </div>
 
@@ -156,55 +189,109 @@ export default function ModelSelector({ onModelReady }: ModelSelectorProps) {
           <div className="grid gap-2">
             {models.map((m) => {
               const isActive = m.id === catalog.active_model_id;
-              const isSelecting = selecting === m.id;
+              const isExpanded = expanded === m.id;
+              const isDownloading = downloadingModelId === m.id;
 
               return (
-                <button
+                <div
                   key={m.id}
-                  onClick={() => handleSelect(m)}
-                  disabled={isSelecting || downloading}
-                  className={`flex cursor-pointer items-center justify-between rounded-lg border p-3 text-left transition-all ${
+                  className={`overflow-hidden rounded-lg border transition-all ${
                     isActive
                       ? "border-blue-500/50 bg-blue-500/10"
-                      : "border-[#262626] bg-[#171717] hover:border-[#404040] hover:bg-[#1f1f1f]"
-                  } ${(isSelecting || downloading) ? "opacity-60" : ""}`}
+                      : isExpanded
+                        ? "border-[#404040] bg-[#1a1a1a]"
+                        : "border-[#262626] bg-[#171717]"
+                  }`}
                 >
-                  <div className="flex items-center gap-3">
-                    {/* Status dot */}
-                    <div className="flex flex-col items-center gap-0.5">
-                      {m.downloaded ? (
-                        <span className="h-2 w-2 rounded-full bg-green-500" />
-                      ) : (
-                        <span className="h-2 w-2 rounded-full bg-[#404040]" />
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm text-[#fafafa]">{m.label}</span>
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${quantBadgeColor(m.quant)}`}>
-                          {m.quant}
-                        </span>
-                        {isActive && (
-                          <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
-                            ATIVO
-                          </span>
+                  {/* Card header — clickable to expand */}
+                  <button
+                    onClick={() => handleToggle(m.id)}
+                    disabled={downloading}
+                    className={`flex w-full cursor-pointer items-center justify-between p-3 text-left transition-colors hover:bg-[#1f1f1f] ${
+                      downloading ? "opacity-60" : ""
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex flex-col items-center gap-0.5">
+                        {m.downloaded ? (
+                          <span className="h-2 w-2 rounded-full bg-green-500" />
+                        ) : (
+                          <span className="h-2 w-2 rounded-full bg-[#404040]" />
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-[#737373]">{m.description}</p>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm text-[#fafafa]">{m.label}</span>
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${quantBadgeColor(m.quant)}`}>
+                            {m.quant}
+                          </span>
+                          {isActive && (
+                            <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
+                              ATIVO
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-[#737373]">{m.description}</p>
+                      </div>
                     </div>
-                  </div>
+                    <div className="flex items-center gap-3 text-xs text-[#a3a3a3]">
+                      <span>{formatBytes(m.size_bytes)}</span>
+                      <span className="text-[10px] text-[#737373]">{isExpanded ? "▲" : "▼"}</span>
+                    </div>
+                  </button>
 
-                  <div className="flex items-center gap-3 text-xs text-[#a3a3a3]">
-                    <span>{formatBytes(m.size_bytes)}</span>
-                    {isSelecting && (
-                      <div className="h-3 w-3 animate-spin rounded-full border border-[#404040] border-t-blue-500" />
-                    )}
-                    {!isSelecting && !m.downloaded && (
-                      <span className="text-[10px] text-[#737373]">download</span>
-                    )}
-                  </div>
-                </button>
+                  {/* Expanded actions */}
+                  {isExpanded && (
+                    <div className="flex items-center gap-2 border-t border-[#262626] px-3 py-2.5">
+                      {m.downloaded ? (
+                        <>
+                          {/* Activate button — only if not already active */}
+                          {!isActive && (
+                            <button
+                              onClick={() => handleActivate(m)}
+                              disabled={actionLoading}
+                              className="cursor-pointer rounded bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-600 disabled:opacity-60"
+                            >
+                              Ativar
+                            </button>
+                          )}
+                          {isActive && (
+                            <span className="px-3 py-1.5 text-xs text-blue-400">
+                              Modelo ativo
+                            </span>
+                          )}
+                          {/* Delete button */}
+                          <button
+                            onClick={() => handleDelete(m)}
+                            disabled={actionLoading || isActive}
+                            className="cursor-pointer rounded border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-400 transition-colors hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                            title={isActive ? "Não é possível excluir o modelo ativo" : ""}
+                          >
+                            Excluir
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {/* Download button */}
+                          <button
+                            onClick={() => handleDownload(m)}
+                            disabled={actionLoading || downloading}
+                            className="flex cursor-pointer items-center gap-2 rounded bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-600 disabled:opacity-60"
+                          >
+                            {isDownloading ? (
+                              <>
+                                <span className="h-3 w-3 animate-spin rounded-full border border-white/30 border-t-white" />
+                                Baixando...
+                              </>
+                            ) : (
+                              <>Baixar ({formatBytes(m.size_bytes)})</>
+                            )}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
