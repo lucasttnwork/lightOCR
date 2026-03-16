@@ -7,6 +7,9 @@ export interface OcrJob {
   markdown?: string;
   error?: string;
   has_preview?: boolean;
+  file_size?: number;
+  dpi?: number;
+  elapsed_ms?: number;
 }
 
 export interface ModelStatus {
@@ -15,6 +18,7 @@ export interface ModelStatus {
   binary_ready: boolean;
   model_size: number;
   mmproj_size: number;
+  active_model_id: string;
 }
 
 export interface HealthStatus {
@@ -30,6 +34,14 @@ export interface OcrProgress {
   page?: number;
   total_pages?: number;
   message?: string;
+  text?: string;
+  elapsed_ms?: number;
+  // metadata fields
+  gpu_backend?: string;
+  model?: string;
+  dpi?: number;
+  filename?: string;
+  file_size?: number;
 }
 
 export interface DownloadProgress {
@@ -37,6 +49,30 @@ export interface DownloadProgress {
   downloaded: number;
   total: number;
   phase: string;
+}
+
+export interface JobMetadata {
+  gpu_backend: string;
+  model: string;
+  dpi: number;
+  filename: string;
+  file_size: number;
+}
+
+export interface ModelVariantInfo {
+  id: string;
+  family: string;
+  label: string;
+  quant: string;
+  filename: string;
+  size_bytes: number;
+  description: string;
+  downloaded: boolean;
+}
+
+export interface ModelCatalog {
+  active_model_id: string;
+  models: ModelVariantInfo[];
 }
 
 export type AppState = "setup" | "upload" | "processing" | "result";

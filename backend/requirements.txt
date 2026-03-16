@@ -7,3 +7,6 @@ huggingface-hub
 python-multipart
 websockets
 httpx
+markdown
+python-docx
+htmldocx

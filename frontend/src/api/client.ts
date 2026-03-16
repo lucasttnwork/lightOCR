@@ -1,11 +1,11 @@
-import type { HealthStatus, ModelStatus, OcrJob } from "../types";
+import type { HealthStatus, ModelStatus, ModelCatalog, OcrJob } from "../types";
 
 const BASE = "/api";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, init);
   if (!res.ok) {
-    const text = await res.text().catch(() => "Unknown error");
+    const text = await res.text().catch(() => "Erro desconhecido");
     throw new Error(`${res.status}: ${text}`);
   }
   return res.json();
@@ -19,8 +19,22 @@ export function fetchModelStatus(): Promise<ModelStatus> {
   return request("/models/status");
 }
 
+export function fetchModelCatalog(): Promise<ModelCatalog> {
+  return request("/models/catalog");
+}
+
 export function startModelDownload(): Promise<{ status: string }> {
   return request("/models/download", { method: "POST" });
+}
+
+export function selectModel(
+  modelId: string,
+): Promise<{ status: string; model_id: string }> {
+  return request("/models/select", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model_id: modelId }),
+  });
 }
 
 export async function uploadFile(
@@ -41,10 +55,14 @@ export function fetchJob(jobId: string): Promise<OcrJob> {
 
 export async function downloadMarkdown(jobId: string): Promise<string> {
   const res = await fetch(`${BASE}/ocr/${jobId}/download`);
-  if (!res.ok) throw new Error("Download failed");
+  if (!res.ok) throw new Error("Download falhou");
   return res.text();
 }
 
 export function getPreviewUrl(jobId: string): string {
   return `${BASE}/ocr/${jobId}/preview`;
+}
+
+export function getDocxDownloadUrl(jobId: string): string {
+  return `${BASE}/ocr/${jobId}/download/docx`;
 }

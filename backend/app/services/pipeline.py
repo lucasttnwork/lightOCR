@@ -6,6 +6,7 @@ and asyncio.Semaphore for single-job concurrency.
 """
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -13,7 +14,12 @@ from typing import Any
 
 from PIL import Image
 
-from backend.app.config import DEFAULT_DPI, THUMB_WIDTH
+from backend.app.config import (
+    DEFAULT_DPI,
+    GPU_BACKEND,
+    MODEL_FILENAME,
+    THUMB_WIDTH,
+)
 from backend.app.services.converter import convert_to_images
 from backend.app.services.markdown_builder import (
     build_markdown,
@@ -21,16 +27,20 @@ from backend.app.services.markdown_builder import (
     build_page_section,
     write_markdown,
 )
-from backend.app.services.ocr_engine import run_ocr
+from backend.app.services.ocr_engine import run_ocr_streaming
 
 # Single-job concurrency guard
 _semaphore = asyncio.Semaphore(1)
 
 
 class Phase(str, Enum):
+    METADATA = "metadata"
     CONVERTING = "converting"
     THUMBNAIL = "thumbnail"
     OCR = "ocr"
+    OCR_STREAM = "ocr_stream"
+    OCR_PAGE_DONE = "ocr_page_done"
+    BUILDING = "building"
     COMPLETED = "completed"
     FAILED = "failed"
 
@@ -41,6 +51,14 @@ class OcrEvent:
     page: int = 0
     total_pages: int = 0
     message: str = ""
+    text: str = ""
+    elapsed_ms: int = 0
+    # Metadata fields
+    gpu_backend: str = ""
+    model: str = ""
+    dpi: int = 0
+    filename: str = ""
+    file_size: int = 0
 
 
 @dataclass
@@ -54,6 +72,10 @@ class OcrJob:
     output_dir: Path | None = None
     combined_path: Path | None = None
     error: str = ""
+    file_size: int = 0
+    dpi: int = DEFAULT_DPI
+    start_time: float = 0.0
+    elapsed_ms: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +87,9 @@ class OcrJob:
             "markdown": self.markdown,
             "error": self.error,
             "has_preview": self.combined_path is not None and self.combined_path.exists(),
+            "file_size": self.file_size,
+            "dpi": self.dpi,
+            "elapsed_ms": self.elapsed_ms,
         }
 
 
@@ -112,6 +137,10 @@ def _build_combined(image_paths: list[Path], out_path: Path, thumb_w: int) -> No
     canvas.save(str(out_path), optimize=True)
 
 
+def _elapsed(start: float) -> int:
+    return int((time.time() - start) * 1000)
+
+
 async def process_file(
     job: OcrJob,
     file_path: Path,
@@ -126,20 +155,47 @@ async def process_file(
     queue associated with the job ID.
     """
     queue = _queues[job.id]
+    loop = asyncio.get_event_loop()
+    start_time = time.time()
+    job.start_time = start_time
+    job.dpi = dpi
+
+    # Get file size
+    try:
+        job.file_size = file_path.stat().st_size
+    except OSError:
+        job.file_size = 0
 
     async with _semaphore:
         try:
             job.status = "processing"
 
+            # Emit metadata event
+            await queue.put(OcrEvent(
+                phase=Phase.METADATA,
+                gpu_backend=GPU_BACKEND.value,
+                model=MODEL_FILENAME,
+                dpi=dpi,
+                filename=file_path.name,
+                file_size=job.file_size,
+            ))
+
             # Phase 1: Convert to images
-            await queue.put(OcrEvent(phase=Phase.CONVERTING))
+            await queue.put(OcrEvent(
+                phase=Phase.CONVERTING,
+                elapsed_ms=_elapsed(start_time),
+            ))
             image_paths = await asyncio.to_thread(
                 convert_to_images, file_path, output_dir / "pages", dpi
             )
             job.pages = len(image_paths)
 
             # Phase 2: Generate combined thumbnail
-            await queue.put(OcrEvent(phase=Phase.THUMBNAIL, total_pages=job.pages))
+            await queue.put(OcrEvent(
+                phase=Phase.THUMBNAIL,
+                total_pages=job.pages,
+                elapsed_ms=_elapsed(start_time),
+            ))
             try:
                 combined_path = output_dir / "pages" / "combined.png"
                 await asyncio.to_thread(
@@ -149,21 +205,65 @@ async def process_file(
             except Exception:
                 pass  # Thumbnail is non-critical
 
-            # Phase 3: OCR each page
+            # Phase 3: OCR each page with streaming
             sections: list[str] = []
             for i, img_path in enumerate(image_paths, 1):
                 job.current_page = i
-                await queue.put(
-                    OcrEvent(phase=Phase.OCR, page=i, total_pages=job.pages)
-                )
+                await queue.put(OcrEvent(
+                    phase=Phase.OCR,
+                    page=i,
+                    total_pages=job.pages,
+                    elapsed_ms=_elapsed(start_time),
+                ))
 
                 try:
-                    text = await asyncio.to_thread(run_ocr, img_path, force_cpu)
+                    def make_chunk_cb(page_num: int):
+                        """Create a chunk callback bound to the current page."""
+                        def on_chunk(text_chunk: str):
+                            loop.call_soon_threadsafe(
+                                queue.put_nowait,
+                                OcrEvent(
+                                    phase=Phase.OCR_STREAM,
+                                    page=page_num,
+                                    total_pages=job.pages,
+                                    text=text_chunk,
+                                    elapsed_ms=_elapsed(start_time),
+                                ),
+                            )
+                        return on_chunk
+
+                    text = await asyncio.to_thread(
+                        run_ocr_streaming, img_path, force_cpu, make_chunk_cb(i)
+                    )
                     sections.append(build_page_section(i, text))
+
+                    # Signal page done
+                    await queue.put(OcrEvent(
+                        phase=Phase.OCR_PAGE_DONE,
+                        page=i,
+                        total_pages=job.pages,
+                        text=text,
+                        elapsed_ms=_elapsed(start_time),
+                    ))
+
                 except RuntimeError as e:
                     sections.append(build_page_error_section(i, str(e)))
+                    await queue.put(OcrEvent(
+                        phase=Phase.OCR_PAGE_DONE,
+                        page=i,
+                        total_pages=job.pages,
+                        message=f"Error: {e}",
+                        elapsed_ms=_elapsed(start_time),
+                    ))
 
             # Phase 4: Build markdown
+            await queue.put(OcrEvent(
+                phase=Phase.BUILDING,
+                page=job.pages,
+                total_pages=job.pages,
+                elapsed_ms=_elapsed(start_time),
+            ))
+
             md_content = build_markdown(
                 source_name=file_path.name,
                 page_count=job.pages,
@@ -176,18 +276,26 @@ async def process_file(
             write_markdown(md_path, file_path.name, job.pages, sections)
 
             job.status = "completed"
-            await queue.put(
-                OcrEvent(phase=Phase.COMPLETED, page=job.pages, total_pages=job.pages)
-            )
+            job.elapsed_ms = _elapsed(start_time)
+            await queue.put(OcrEvent(
+                phase=Phase.COMPLETED,
+                page=job.pages,
+                total_pages=job.pages,
+                elapsed_ms=job.elapsed_ms,
+            ))
 
         except Exception as e:
             job.status = "failed"
             job.error = str(e)
-            await queue.put(OcrEvent(phase=Phase.FAILED, message=str(e)))
+            job.elapsed_ms = _elapsed(start_time)
+            await queue.put(OcrEvent(
+                phase=Phase.FAILED,
+                message=str(e),
+                elapsed_ms=job.elapsed_ms,
+            ))
 
         finally:
             # Clean up queue after terminal event is delivered
-            # Give WebSocket clients a moment to consume the final event
             await asyncio.sleep(2.0)
             _queues.pop(job.id, None)
 

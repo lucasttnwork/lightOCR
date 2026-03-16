@@ -24,7 +24,7 @@ export function useModelStatus() {
         setDownloading(false);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to fetch model status");
+      setError(e instanceof Error ? e.message : "Falha ao obter status dos modelos");
     } finally {
       setLoading(false);
     }
@@ -55,7 +55,7 @@ export function useModelStatus() {
     } catch (e) {
       setDownloading(false);
       setError(
-        e instanceof Error ? e.message : "Failed to start model download",
+        e instanceof Error ? e.message : "Falha ao iniciar download dos modelos",
       );
     }
   }, []);

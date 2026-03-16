@@ -55,7 +55,7 @@ export default function App() {
             onClick={() => setShowSettings(!showSettings)}
             className="cursor-pointer text-xs text-[#a3a3a3] transition-colors hover:text-[#fafafa]"
           >
-            {showSettings ? "Hide Settings" : "Settings"}
+            {showSettings ? "Ocultar Configurações" : "Configurações"}
           </button>
         </div>
       )}
@@ -65,8 +65,10 @@ export default function App() {
           <SettingsPanel
             dpi={dpi}
             forceCpu={forceCpu}
+            activeModelId={model.status?.active_model_id}
             onDpiChange={setDpi}
             onForceCpuChange={setForceCpu}
+            onModelChanged={model.refresh}
           />
         </div>
       )}
@@ -80,6 +82,10 @@ export default function App() {
           downloadProgress={model.downloadProgress}
           error={model.error}
           onStartDownload={model.startDownload}
+          onModelsReady={() => {
+            model.refresh();
+            setAppState("upload");
+          }}
         />
       )}
 
@@ -88,13 +94,19 @@ export default function App() {
       )}
 
       {appState === "processing" && ocr.job && (
-        <ProcessingView job={ocr.job} progress={ocr.progress} />
+        <ProcessingView
+          job={ocr.job}
+          progress={ocr.progress}
+          metadata={ocr.metadata}
+          streamText={ocr.streamText}
+          currentPageText={ocr.currentPageText}
+        />
       )}
 
       {appState === "processing" && !ocr.job && !ocr.error && (
         <div className="flex flex-col items-center gap-4 py-20">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#262626] border-t-blue-500" />
-          <p className="text-sm text-[#a3a3a3]">Preparing...</p>
+          <p className="text-sm text-[#a3a3a3]">Preparando...</p>
         </div>
       )}
 
@@ -102,10 +114,13 @@ export default function App() {
         <div className="space-y-6">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-2xl font-semibold text-[#fafafa]">Result</h2>
+              <h2 className="text-2xl font-semibold text-[#fafafa]">Resultado</h2>
               <p className="text-sm text-[#a3a3a3]">
-                {ocr.job.filename} — {ocr.job.pages} page
+                {ocr.job.filename} — {ocr.job.pages} página
                 {ocr.job.pages !== 1 ? "s" : ""}
+                {ocr.job.elapsed_ms
+                  ? ` — ${Math.round(ocr.job.elapsed_ms / 1000)}s`
+                  : ""}
               </p>
             </div>
             <OutputActions
@@ -128,7 +143,7 @@ export default function App() {
               onClick={handleProcessAnother}
               className="cursor-pointer text-sm text-blue-400 transition-colors hover:text-blue-300"
             >
-              Try again
+              Tentar novamente
             </button>
           </div>
         </div>

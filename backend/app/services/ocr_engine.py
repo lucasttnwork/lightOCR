@@ -1,19 +1,18 @@
 """
 ocr_engine.py — Wrapper for llama-mtmd-cli subprocess.
+
+Supports both blocking and streaming execution modes.
 """
 
 import subprocess
 from pathlib import Path
+from typing import Callable
 
 from backend.app.config import NGL, get_llama_cli_path, get_model_path, get_mmproj_path
 
 
-def run_ocr(image_path: Path, force_cpu: bool = False) -> str:
-    """
-    Execute llama-mtmd-cli on a single image and return the extracted text.
-
-    Raises RuntimeError if the binary is not found or exits with an error.
-    """
+def _build_cmd(image_path: Path, force_cpu: bool = False) -> list[str]:
+    """Build the llama-mtmd-cli command."""
     cli = get_llama_cli_path()
     if cli is None:
         raise RuntimeError(
@@ -31,7 +30,7 @@ def run_ocr(image_path: Path, force_cpu: bool = False) -> str:
 
     ngl = 0 if force_cpu else NGL
 
-    cmd = [
+    return [
         cli,
         "-m", str(model),
         "--mmproj", str(mmproj),
@@ -45,6 +44,22 @@ def run_ocr(image_path: Path, force_cpu: bool = False) -> str:
         "-p", " ",
     ]
 
+
+def _clean_output(text: str) -> str:
+    """Strip the prompt echo that the model echoes at the start."""
+    text = text.strip()
+    if text.startswith(" "):
+        text = text[1:].lstrip("\n")
+    return text
+
+
+def run_ocr(image_path: Path, force_cpu: bool = False) -> str:
+    """
+    Execute llama-mtmd-cli on a single image and return the extracted text.
+
+    Raises RuntimeError if the binary is not found or exits with an error.
+    """
+    cmd = _build_cmd(image_path, force_cpu)
     result = subprocess.run(cmd, capture_output=True, text=True)
 
     if result.returncode != 0:
@@ -52,9 +67,77 @@ def run_ocr(image_path: Path, force_cpu: bool = False) -> str:
             f"llama-mtmd-cli failed (code {result.returncode}):\n{result.stderr[:500]}"
         )
 
-    # Strip the prompt echo (" ") that the model echoes at the start
-    text = result.stdout.strip()
-    if text.startswith(" "):
-        text = text[1:].lstrip("\n")
+    return _clean_output(result.stdout)
 
-    return text
+
+def run_ocr_streaming(
+    image_path: Path,
+    force_cpu: bool = False,
+    on_chunk: Callable[[str], None] | None = None,
+) -> str:
+    """
+    Execute llama-mtmd-cli and stream text chunks as they are generated.
+
+    Args:
+        image_path: Path to the image file.
+        force_cpu: If True, force CPU inference.
+        on_chunk: Callback invoked with each decoded text chunk.
+
+    Returns:
+        The complete extracted text.
+    """
+    cmd = _build_cmd(image_path, force_cpu)
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    full_output = b""
+    buffer = b""
+    prompt_stripped = False
+
+    try:
+        while True:
+            byte = proc.stdout.read(1)
+            if not byte:
+                break
+
+            full_output += byte
+            buffer += byte
+
+            # Try to decode the buffer (handles multi-byte UTF-8)
+            try:
+                text = buffer.decode("utf-8")
+                buffer = b""
+
+                # Strip the initial prompt echo
+                if not prompt_stripped:
+                    stripped = text.lstrip(" \n")
+                    if stripped:
+                        prompt_stripped = True
+                        text = stripped
+                    else:
+                        continue
+
+                if on_chunk and text:
+                    on_chunk(text)
+
+            except UnicodeDecodeError:
+                # Incomplete multi-byte character — wait for more bytes
+                if len(buffer) > 4:
+                    # Invalid sequence, skip
+                    buffer = b""
+                continue
+
+    finally:
+        proc.wait()
+
+    if proc.returncode != 0:
+        stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+        raise RuntimeError(
+            f"llama-mtmd-cli failed (code {proc.returncode}):\n{stderr[:500]}"
+        )
+
+    return _clean_output(full_output.decode("utf-8", errors="replace"))

@@ -12,7 +12,7 @@ export default function Layout({ children }: LayoutProps) {
           <h1 className="text-xl font-semibold tracking-tight text-[#fafafa]">
             LightOCR
           </h1>
-          <span className="text-xs text-[#a3a3a3]">Local OCR Engine</span>
+          <span className="text-xs text-[#a3a3a3]">Motor OCR Local</span>
         </div>
       </header>
       <main className="mx-auto max-w-4xl px-6 py-10">{children}</main>

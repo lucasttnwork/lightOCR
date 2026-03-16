@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { ModelStatus, DownloadProgress } from "../types";
+import ModelSelector from "./ModelSelector";
 
 interface ModelSetupProps {
   status: ModelStatus | null;
@@ -7,6 +9,7 @@ interface ModelSetupProps {
   downloadProgress: DownloadProgress | null;
   error: string | null;
   onStartDownload: () => void;
+  onModelsReady: () => void;
 }
 
 function StatusDot({ ready }: { ready: boolean }) {
@@ -42,29 +45,31 @@ export default function ModelSetup({
   downloadProgress,
   error,
   onStartDownload,
+  onModelsReady,
 }: ModelSetupProps) {
+  const [showSelector, setShowSelector] = useState(false);
   if (loading) {
     return (
       <div className="flex flex-col items-center gap-4 py-20">
         <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#262626] border-t-blue-500" />
-        <p className="text-sm text-[#a3a3a3]">Checking model status...</p>
+        <p className="text-sm text-[#a3a3a3]">Verificando modelos...</p>
       </div>
     );
   }
 
   const items = [
     {
-      label: "LLaVA Model (GGUF)",
+      label: "Modelo LLaVA (GGUF)",
       ready: status?.model_ready ?? false,
       size: status?.model_size ?? 0,
     },
     {
-      label: "MMProj Projector",
+      label: "Projetor MMProj",
       ready: status?.mmproj_ready ?? false,
       size: status?.mmproj_size ?? 0,
     },
     {
-      label: "llama.cpp Binary",
+      label: "Binário llama.cpp",
       ready: status?.binary_ready ?? false,
       size: 0,
     },
@@ -80,11 +85,11 @@ export default function ModelSetup({
   return (
     <div className="mx-auto max-w-lg py-16">
       <h2 className="mb-2 text-center text-2xl font-semibold text-[#fafafa]">
-        Model Setup
+        Configuração de Modelos
       </h2>
       <p className="mb-8 text-center text-sm text-[#a3a3a3]">
-        LightOCR requires local models to process documents. Download them to
-        get started.
+        O LightOCR requer modelos locais para processar documentos. Baixe-os
+        para começar.
       </p>
 
       <div className="rounded-lg border border-[#262626] bg-[#171717] p-6">
@@ -100,10 +105,10 @@ export default function ModelSetup({
               </div>
               <span className="text-xs text-[#a3a3a3]">
                 {item.ready
-                  ? "Ready"
+                  ? "Pronto"
                   : item.size > 0
                     ? formatBytes(item.size)
-                    : "Not found"}
+                    : "Não encontrado"}
               </span>
             </div>
           ))}
@@ -112,7 +117,7 @@ export default function ModelSetup({
         {downloading && downloadProgress && downloadProgress.phase === "downloading" && (
           <div className="mt-6 space-y-2">
             <div className="flex items-center justify-between text-xs text-[#a3a3a3]">
-              <span>Downloading {downloadProgress.filename}...</span>
+              <span>Baixando {downloadProgress.filename}...</span>
               <span>
                 {dlPercent}%
                 {downloadProgress.total > 0 &&
@@ -127,7 +132,7 @@ export default function ModelSetup({
           <div className="mt-6 flex items-center gap-3">
             <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#262626] border-t-blue-500" />
             <span className="text-sm text-[#a3a3a3]">
-              Starting download...
+              Iniciando download...
             </span>
           </div>
         )}
@@ -141,10 +146,25 @@ export default function ModelSetup({
             onClick={onStartDownload}
             className="mt-6 w-full cursor-pointer rounded-lg bg-blue-500 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-600 active:bg-blue-700"
           >
-            Download Models
+            Baixar Modelo Padrão
           </button>
         )}
+
+        {/* Toggle model selector */}
+        <button
+          onClick={() => setShowSelector(!showSelector)}
+          className="mt-3 w-full cursor-pointer text-xs text-[#737373] transition-colors hover:text-[#a3a3a3]"
+        >
+          {showSelector ? "Ocultar catálogo de modelos" : "Escolher outro modelo..."}
+        </button>
       </div>
+
+      {/* Model catalog selector */}
+      {showSelector && (
+        <div className="mt-6 rounded-lg border border-[#262626] bg-[#171717] p-6">
+          <ModelSelector onModelReady={onModelsReady} />
+        </div>
+      )}
     </div>
   );
 }

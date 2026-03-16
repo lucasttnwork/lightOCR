@@ -19,6 +19,23 @@ class ModelStatus(BaseModel):
     binary_ready: bool
     model_size: int = 0
     mmproj_size: int = 0
+    active_model_id: str = ""
+
+
+class ModelVariantInfo(BaseModel):
+    id: str
+    family: str
+    label: str
+    quant: str
+    filename: str
+    size_bytes: int
+    description: str
+    downloaded: bool = False
+
+
+class ModelCatalogResponse(BaseModel):
+    active_model_id: str
+    models: list[ModelVariantInfo]
 
 
 class DownloadProgress(BaseModel):
@@ -37,11 +54,6 @@ class OcrJobResponse(BaseModel):
     markdown: str = ""
     error: str = ""
     has_preview: bool = False
-
-
-class OcrProgress(BaseModel):
-    job_id: str
-    phase: str
-    page: int = 0
-    total_pages: int = 0
-    message: str = ""
+    file_size: int = 0
+    dpi: int = 200
+    elapsed_ms: int = 0

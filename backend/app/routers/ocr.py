@@ -87,6 +87,53 @@ async def download_markdown(job_id: str) -> FileResponse:
     )
 
 
+@router.get("/{job_id}/download/docx")
+async def download_docx(job_id: str) -> FileResponse:
+    """Download the generated markdown as a DOCX file."""
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+
+    if job.status != "completed":
+        raise HTTPException(status_code=409, detail=f"Job not completed (status: {job.status})")
+
+    if not job.output_dir:
+        raise HTTPException(status_code=500, detail="No output directory for job")
+
+    md_files = list(job.output_dir.glob("*.md"))
+    if not md_files:
+        raise HTTPException(status_code=404, detail="Markdown file not found")
+
+    md_content = md_files[0].read_text(encoding="utf-8")
+    docx_path = job.output_dir / (md_files[0].stem + ".docx")
+
+    # Convert markdown → HTML → DOCX
+    import markdown as md_lib
+    from htmldocx import HtmlToDocx
+
+    html = md_lib.markdown(
+        md_content,
+        extensions=["tables", "fenced_code", "toc", "attr_list"],
+    )
+
+    # Wrap in a minimal HTML document for proper rendering
+    full_html = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head>
+<body>{html}</body></html>"""
+
+    parser = HtmlToDocx()
+    docx_doc = parser.parse_html_string(full_html)
+    docx_doc.save(str(docx_path))
+
+    docx_filename = md_files[0].stem + ".docx"
+
+    return FileResponse(
+        path=str(docx_path),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=docx_filename,
+    )
+
+
 @router.get("/{job_id}/preview")
 async def get_preview(job_id: str) -> FileResponse:
     """Get the combined thumbnail PNG."""

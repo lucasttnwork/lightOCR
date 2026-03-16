@@ -51,7 +51,7 @@ export default function FileDropZone({ onFile, uploading }: FileDropZoneProps) {
       setValidationError(null);
       if (!isValidFile(file)) {
         setValidationError(
-          `Unsupported file type. Accepted: ${ACCEPTED_TYPES.join(", ")}`,
+          `Tipo de arquivo não suportado. Aceitos: ${ACCEPTED_TYPES.join(", ")}`,
         );
         return;
       }
@@ -96,11 +96,11 @@ export default function FileDropZone({ onFile, uploading }: FileDropZoneProps) {
   return (
     <div className="mx-auto max-w-lg py-16">
       <h2 className="mb-2 text-center text-2xl font-semibold text-[#fafafa]">
-        Process Document
+        Processar Documento
       </h2>
       <p className="mb-8 text-center text-sm text-[#a3a3a3]">
-        Drop a file or click to browse. Supports PDF, PNG, JPEG, TIFF, BMP,
-        WebP, HEIC.
+        Arraste e solte um arquivo ou clique para selecionar. Suporta PDF, PNG,
+        JPEG, TIFF, BMP, WebP, HEIC.
       </p>
 
       <div
@@ -125,7 +125,7 @@ export default function FileDropZone({ onFile, uploading }: FileDropZoneProps) {
         {uploading ? (
           <div className="flex flex-col items-center gap-3">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#262626] border-t-blue-500" />
-            <p className="text-sm text-[#a3a3a3]">Uploading...</p>
+            <p className="text-sm text-[#a3a3a3]">Enviando...</p>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3">
@@ -145,7 +145,7 @@ export default function FileDropZone({ onFile, uploading }: FileDropZoneProps) {
             <p className="text-sm text-[#a3a3a3]">
               {selected
                 ? `${selected.name} (${formatFileSize(selected.size)})`
-                : "Drop file here or click to browse"}
+                : "Arraste e solte aqui ou clique para selecionar"}
             </p>
           </div>
         )}
