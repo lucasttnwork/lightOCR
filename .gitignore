@@ -29,6 +29,16 @@ Thumbs.db
 *.swp
 *.swo
 
+# Rust / Tauri build artifacts
+src-tauri/target/
+
+# Build artifacts / installers
+*.dmg
+*.msi
+*.exe
+*.deb
+*.AppImage
+
 # Temp
 *.tmp
 *.log
