@@ -10,6 +10,27 @@ from typing import Callable
 
 from backend.app.config import NGL, get_llama_cli_path, get_model_path, get_mmproj_path
 
+# Track running subprocess for shutdown
+_active_proc: subprocess.Popen | None = None
+
+
+def get_active_proc() -> subprocess.Popen | None:
+    return _active_proc
+
+
+def kill_active_proc() -> bool:
+    """Terminate the running llama-mtmd-cli process, if any."""
+    global _active_proc
+    if _active_proc and _active_proc.poll() is None:
+        _active_proc.terminate()
+        try:
+            _active_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _active_proc.kill()
+        _active_proc = None
+        return True
+    return False
+
 
 def _build_cmd(image_path: Path, force_cpu: bool = False) -> list[str]:
     """Build the llama-mtmd-cli command."""
@@ -88,11 +109,14 @@ def run_ocr_streaming(
     """
     cmd = _build_cmd(image_path, force_cpu)
 
+    global _active_proc
+
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
+    _active_proc = proc
 
     full_output = b""
     buffer = b""
@@ -133,6 +157,7 @@ def run_ocr_streaming(
 
     finally:
         proc.wait()
+        _active_proc = None
 
     if proc.returncode != 0:
         stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
