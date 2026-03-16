@@ -316,14 +316,33 @@ pub async fn download_binary(
 
 // ── Binary location ──────────────────────────────────────────────────────────
 
-/// Move `llama-mtmd-cli` from subdirectories to the `target_dir` root.
+/// Move `llama-mtmd-cli` and all shared libraries from subdirectories to
+/// the `target_dir` root so the binary can find its dylibs at runtime.
 pub fn flatten_binary(target_dir: &Path) {
-    let candidates: Vec<PathBuf> = glob_recursive(target_dir, BINARY_NAME);
+    // Collect all files that should be at the root: the binary + shared libs
+    let all_files: Vec<PathBuf> = walk_dir_recursive(target_dir).unwrap_or_default();
 
-    for candidate in candidates {
-        if candidate.is_file() && candidate.parent() != Some(target_dir) {
-            let dest = target_dir.join(candidate.file_name().unwrap());
-            let _ = std::fs::rename(&candidate, &dest);
+    for file in all_files {
+        if file.parent() == Some(target_dir) {
+            continue; // already at root
+        }
+
+        let name = match file.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n.to_string(),
+            None => continue,
+        };
+
+        // Move the CLI binary and all shared libraries (.dylib, .so, .dll, .metal)
+        let dominated = name.starts_with(BINARY_NAME)
+            || name.ends_with(".dylib")
+            || name.ends_with(".so")
+            || (name.contains(".so.") && !name.ends_with(".tar.gz"))
+            || name.ends_with(".dll")
+            || name.ends_with(".metal");
+
+        if dominated && file.is_file() {
+            let dest = target_dir.join(&name);
+            let _ = std::fs::rename(&file, &dest);
 
             #[cfg(unix)]
             {

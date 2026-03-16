@@ -83,8 +83,12 @@ pub async fn run_ocr_streaming(
 ) -> Result<String, OcrError> {
     let args = build_cmd(cli_path, model_path, mmproj_path, image_path, ngl);
     // args[0] is the cli binary; the rest are arguments.
+    // Set library search path so the binary can find its dylibs.
+    let lib_dir = cli_path.parent().unwrap_or(Path::new("."));
     let mut child = Command::new(&args[0])
         .args(&args[1..])
+        .env("DYLD_LIBRARY_PATH", lib_dir)
+        .env("LD_LIBRARY_PATH", lib_dir)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()?;
